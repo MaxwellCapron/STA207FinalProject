@@ -1,0 +1,952 @@
+---
+title: "A Class-level Analysis about the Effects of Class Type on Average Math Scores"
+output:
+  html_document: 
+    df_print: paged
+    fig_caption: yes
+    toc: true
+    toc_float: true
+    toc_depth: 2
+  pdf_document:
+    toc: true
+    toc_depth: 2
+always_allow_html: true
+---
+
+<style type="text/css">
+
+body{ /* Normal  */
+      font-size: 18px;
+  }
+
+</style>
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=FALSE,message=FALSE,warning=FALSE)
+```
+
+***
+
+Team ID: Course Project 4
+
+
+Github repo: https://github.com/MaxwellCapron/STA207FinalProject/
+
+Contributions:
+
+Ojas Uphadye - EDA, Sensitivity Analysis, presentation
+
+Maxwell Capron - EDA, sensitivity analysis, final report
+
+Zhongrui Tian - EDA, Inferential analysis, final report
+
+Jingyang Gao - EDA, inferential analysis, presentation
+
+***
+
+```{r load all libraries, include=FALSE}
+# Load packages
+library(multcompView)
+library(naniar)
+library(dplyr)
+library(ggplot2)
+library(gridExtra)
+library(MASS)
+library(car)
+library(nortest)
+library(stats)
+library(AER)
+library(visdat)
+library(plotly)
+library(data.table)
+library(devtools)
+library(haven)
+library(dplyr)
+library(ggplot2)
+library(tidyr)
+library(tableone)
+library(naniar)
+library(janitor)
+```
+
+
+# Introduction 
+
+## Background
+
+The effect of class sizes on student achievement is an important topic for policymakers in the American K-12 education system. To study the effects of class size on student achievement in early elementary school, the State Department of Education in Tennessee launched a four-year longitudinal class-size randomized study from 1985 to 1989 called The Student/Teacher Achievement Ratio (STAR). Over 7000 students in 79 schools participated in this project. This experiment randomly assigned students entering kindergarten in 1985 into one of three classroom enviornments: a small class size of 13-17 students, a regular class size of 22-25 students, or a regular class size with a teacher aid present. Children would, for the most part, remain in their assigned class size for the duration of the study, and their performance on standardized tests in reading and math were recorded each year. The data from this study allows for a rigorous analysis on the causal effect of class size on student performance. We highlight the features of the experiment process in the study below.
+
+## Questions of Interest
+
+We are primarily interested in determining if there is a causal effect of being enrolled in small class sizes from kindergarten to third grade on student reading performance. If there is a relationship, we are also interested in the magnitude of the effect as that information can be of use to education officials when determining if investing in smaller class sizes is worthwhile. To conduct our analysis, we used third grade reading scores on the Stanford Achievement Test (SAT) as a metric of student performance see how it’s affected by class size. We will also add supplementary precision variables like socioeconomic status, race, teacher experience, gender, urbanity, birthyear, and special education status in order to decrease the residual variance of the models and narrow down on the effect of class size.
+
+
+## Dataset Focus:
+
+we’ll focus on 3rd grade reading scores as these have been shown by studies to be great predictors of performance in later grades and for overall positive career outcomes (Hernandez, 2012), as 3rd grade is typically when students typically transition from learning to read to reading to learn. Additionally, We will use free-lunch status as a surrogate for economic background, as students from wealthier families will have greater access to outside help and be more likely to come from families where one or both parents went to college. Birth year will also be used as a precision variable, as students born earlier tend to perform better than their younger peers (Givord, 2020). Race is included as there is a noticable achievement gap between Black and White students, and these two groups make up the vast majority of the students in the study. Other more self expanatory precision variables include teacher experience, gender, and urbanity (students from schools in inner cities or rural areas may perform differently than their suburban peers).
+
+## Design Outcomes 
+
+There is potential for selection bias in our design. While students were randomly assigned to a class type during kindergarten, it was possible for parents to request their child be switched to a different class type in later grades. This means that by third grade, some students may not be in their original treatment. This is significant because parents who switch students to a different class type are likely to be more proactive about their child’s education. To address this, we will focus on intent-to-treat effect of class size in our analysis on causal effect. More specifically, rather than treating the effect of being in a small class size, we are looking at the effect of being assigned to a small class size in kindergarten versus the effect of being assigned to a regular class size. The inclusion of the aforementioned precision variables helps not only explain some variation in test scores but also narrows down our estimate of the causal effect of class size on test scores by reducing residual variance in the model.
+
+# Exploratory data analysis (EDA) variables and data processing instructions
+
+In the exploratory data analysis phase of STAR project, we first completed variable screening and data structuring. In order to improve the analysis efficiency and solve the problem of excessive sparse sample size of some classifications under the original racial classification, we reclassified the racial variable to three levels: white, black and other races. Since the random allocation of class types is completed in the kindergarten stage, this study gives priority to the kindergarten baseline variables as the core analysis indicators; The use of pre-intervention covariates strictly follows the logic of time sequence, effectively controls the bias after intervention, and avoids the interference of variables that have been affected by class allocation in the senior stage on the estimation results. At the same time, according to the project user guide, some variables (such as special education related indicators) have potential recording errors, and the data missing mechanism has structural characteristics in the longitudinal research design. The above data characteristics are fully considered in the subsequent analysis.
+
+
+```{r}
+STAR <- read_sav("dataverse_files/STAR_Students.sav")
+star_analysis <- STAR %>%
+  select(
+    stdntid,
+    g3treadss,      
+    gkclasstype,    
+    g3classtype,    
+    gkfreelunch,    
+    gender,
+    race,
+    birthyear,
+    gksurban,       
+    gktyears,       
+    gkspeced       
+  ) %>%
+  mutate(
+    g3treadss = as.numeric(g3treadss),
+    birthyear = as.numeric(birthyear),
+    gktyears = as.numeric(gktyears),
+    gkclasstype = factor(
+      gkclasstype,
+      levels = c(1, 2, 3),
+      labels = c("Small class", "Regular class", "Regular + aide")
+    ),
+    g3classtype = factor(
+      g3classtype,
+      levels = c(1, 2, 3),
+      labels = c("Small class", "Regular class", "Regular + aide")
+    ),
+    gkfreelunch = factor(
+      gkfreelunch,
+      levels = c(1, 2),
+      labels = c("Free lunch","No free lunch")
+    ),
+    gender = factor(
+      gender,
+      levels = c(1, 2),
+      labels = c("Male", "Female")
+    ),
+    race3 = case_when(
+      race == 1 ~ "White",
+      race == 2 ~ "Black",
+      race %in% c(3, 4, 5, 6) ~ "Other",
+      TRUE ~ NA_character_
+    ),
+    race3 = factor(race3, levels = c("White", "Black", "Other")),
+    gksurban = factor(
+      gksurban,
+      levels = c(1, 2, 3, 4),
+      labels = c("Inner city", "Suburban", "Rural", "Urban")
+    ),
+    gkspeced = factor(
+      gkspeced,
+      levels = c(1, 2),
+      labels = c("Special education", "Not special education")
+    )
+  )%>%
+  select(-race)
+```
+
+## Addressing Missing Data.
+
+Some datapoints are missing from the dataset due to technical or administrative reasons. We will be using a complete case analysis, omitting rows missing any of our precision variables. The assumption we are making is the absence of data is independent of the treatment and outcome conditioned on our covariates. 
+
+
+```{r}
+missing_summary <- star_analysis %>%
+  summarise(across(everything(), ~sum(is.na(.)))) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = "variable",
+    values_to = "n_missing"
+  ) %>%
+  mutate(
+    pct_missing = 100 * n_missing / nrow(star_analysis)
+  ) %>%
+  arrange(desc(pct_missing))
+print(missing_summary)
+library(ggplot2)
+library(naniar)
+vis_miss(star_analysis,
+         sort_miss = TRUE,
+         cluster = TRUE) +
+  labs(
+    title = "Missing Data Pattern in STAR Analysis Sample",
+    subtitle = "Variables are ordered by proportion of missing values",
+    x = "Variables",
+    y = "Observations"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", size = 14),
+    plot.subtitle = element_text(size = 11),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.grid = element_blank()
+  )
+
+analysis_vars <- c(
+  "g3treadss",
+  "gkclasstype",
+  "gkfreelunch",
+  "gender",
+  "race3",
+  "birthyear",
+  "gksurban",
+  "gktyears",
+  "gkspeced"
+)
+
+star_complete <- star_analysis %>%
+  filter(if_all(all_of(analysis_vars), ~ !is.na(.)))
+```
+
+After limiting the data to complete cases, the sample size was reduced from 11601 students to 2991. This means that 8610 observations were rejected due to missing data, which is about 74.22% of the original samples.
+
+```{r}
+n_before <- nrow(star_analysis)
+n_after  <- nrow(star_complete)
+n_drop   <- n_before - n_after
+pct_drop <- 100 * n_drop / n_before
+cat("Original sample size:", n_before, "\n")
+cat("Complete-case sample size:", n_after, "\n")
+cat("Dropped observations:", n_drop, "\n")
+cat("Percent dropped:", round(pct_drop, 2), "%\n")
+```
+
+We further compared the retention of complete cases in each intervention group in kindergarten. The results showed that the proportion of students who remained in their assigned class type was relatively similar across each initial class type, but the retention rate of the "regular class+teaching assistant" group was slightly lower than for regular class with no aid and small class.
+
+Our Pearson chi square test showed that there was a significant correlation between the status of complete cases and the kindergarten intervention allocation (p=0.032), which indicates missing values were not completely randomly distributed among the intervention groups.
+
+We still used the complete case analysis as the main analysis method, but because the missing values are slightly different between different intervention allocation groups, we should be cautious when interpreting our results. The unbalanced baseline covariates can be adjusted in the regression model, and the potential selection bias can be explained in the research limitations.
+
+```{r}
+star_missing_check <- star_analysis %>%
+  mutate(
+    complete_case = ifelse(
+      !is.na(g3treadss) &
+      !is.na(gkclasstype) &
+      !is.na(gkfreelunch) &
+      !is.na(gender) &
+      !is.na(race3) &
+      !is.na(birthyear) &
+      !is.na(gksurban) &
+      !is.na(gktyears) &
+      !is.na(gkspeced),
+      1, 0
+    )
+  )
+
+table(star_missing_check$gkclasstype, star_missing_check$complete_case)
+prop.table(table(star_missing_check$gkclasstype, star_missing_check$complete_case), 1)
+
+chisq.test(table(star_missing_check$gkclasstype, star_missing_check$complete_case))
+
+star_analysis %>%
+  mutate(g3treadss_missing = ifelse(is.na(g3treadss), 1, 0)) %>%
+  count(gkclasstype, g3treadss_missing) %>%
+  group_by(gkclasstype) %>%
+  mutate(prop = n / sum(n))
+```
+
+# Descriptive analysis: Population descriptive statistics
+
+## Description of continuous variables
+
+```{r}
+star_complete %>%
+  summarise(
+    n = n(),
+    mean_g3treadss = mean(g3treadss),
+    sd_g3treadss = sd(g3treadss),
+    mean_birthyear = mean(birthyear),
+    sd_birthyear = sd(birthyear),
+    mean_gktyears = mean(gktyears),
+    sd_gktyears = sd(gktyears)
+  )
+```
+
+## Frequency of categorical variables
+```{r}
+tabyl(star_complete, gkclasstype)
+tabyl(star_complete, gkfreelunch)
+tabyl(star_complete, gender)
+tabyl(star_complete, race3)
+tabyl(star_complete, gksurban)
+tabyl(star_complete, gkspeced)
+```
+
+## Baseline descriptive table by kindergarten treatment group
+
+Most of the baseline variables among the treatment groups in kindergarten were distributed relatively evenly. The most noticeable differences is the type of urban and rural areas where the school is located and teacher experience. These two variables may need to be controlled during subsequent modeling. The p value in the table is used to test whether there is difference between different treatment groups for each feature: the small p value indicates that the variable is unevenly distributed among groups; A large p value indicates that each group is similar in this feature.
+
+
+```{r}
+vars <- c(
+  "g3treadss",
+  "gkfreelunch",
+  "gender",
+  "race3",
+  "birthyear",
+  "gksurban",
+  "gktyears",
+  "gkspeced"
+)
+cat_vars <- c(
+  "gkfreelunch",
+  "gender",
+  "race3",
+  "gksurban",
+  "gkspeced"
+)
+table1 <- CreateTableOne(
+  vars = vars,
+  strata = "gkclasstype",
+  data = star_complete,
+  factorVars = cat_vars,
+  test = TRUE
+)
+print(table1, showAllLevels = TRUE, quote = FALSE, noSpaces = TRUE)
+```
+
+**3rd grade reading score comparison by class type**
+
+**By kindergarten assignment (main ITT description)**
+
+The average reading score of the students in the third grade who were assigned to the small class was the highest among the treatment groups with 628.7 points, while the average for students in a regular class size was 622.2 points, and those in an ordinary class with a teaching assistant had an average reading score of 622.7 points. This result shows that there is a moderate positive correlation between enrollment in a small class size from kindergarten and students'  reading performance in the third grade.
+
+```{r}
+score_by_treat <- star_complete %>%
+  group_by(gkclasstype) %>%
+  summarise(
+    n = n(),
+    mean_g3treadss = mean(g3treadss),
+    sd_g3treadss = sd(g3treadss),
+    median_g3treadss = median(g3treadss),
+    min_g3treadss = min(g3treadss),
+    max_g3treadss = max(g3treadss)
+  )
+print(score_by_treat)
+ggplot(star_complete, aes(x = gkclasstype, y = g3treadss, fill = gkclasstype)) +
+  geom_boxplot() +
+  labs(
+    title = "3rd Grade Reading Scores by Kindergarten Class Assignment",
+    x = "Kindergarten Class Type (ITT Treatment)",
+    y = "3rd Grade Reading Score"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+ **By third-grade actual class type**
+ 
+The average reading score of students in a small class in third grade was 627.8 points, and the average reading score of those in an ordinary class and those in an ordinary class with an assistant is 622.2 points. This result is similar to what we found from those assigned to a small class in kindergarten, which is that small class sizes are correlated with slightly better reading performance.
+
+```{r}
+score_by_actual_g3 <- star_complete %>%
+  filter(!is.na(g3classtype)) %>%
+  group_by(g3classtype) %>%
+  summarise(
+    n = n(),
+    mean_g3treadss = mean(g3treadss),
+    sd_g3treadss = sd(g3treadss)
+  )
+print(score_by_actual_g3)
+```
+
+**3rd grade reading score comparison by other factors**
+**Free lunch**
+
+The average reading score of the third grade students who did not qualify for free lunch was higher than that of the students who did qualify for free lunch. The box chart also shows that the score distribution of the non free lunch group is slightly higher as a whole, which suggests students from wealthier households tend to perform better than those from poorer households.
+
+```{r}
+star_complete %>%
+  group_by(gkfreelunch) %>%
+  summarise(
+    n = n(),
+    mean_g3treadss = mean(g3treadss),
+    sd_g3treadss = sd(g3treadss)
+  )
+ggplot(star_complete, aes(x = gkfreelunch, y = g3treadss, fill = gkfreelunch)) +
+  geom_boxplot() +
+  labs(
+    title = "3rd Grade Reading Scores by Free Lunch Status",
+    x = "Free Lunch Status",
+    y = "3rd Grade Reading Score"
+  ) +
+  theme_minimal()
+```
+
+**School Urbanicity**
+
+The distribution of reading scores of students in suburban, rural and urban general schools is relatively close, with the median score of students in suburban and rural schools slightly higher than that of students in urban schools. Students from central urban schools tended to have the weakest performance.
+
+```{r}
+star_complete %>%
+  group_by(gksurban) %>%
+  summarise(
+    n = n(),
+    mean_g3treadss = mean(g3treadss),
+    sd_g3treadss = sd(g3treadss)
+  )
+ggplot(star_complete, aes(x = gksurban, y = g3treadss, fill = gksurban)) +
+  geom_boxplot() +
+  labs(
+    title = "3rd Grade Reading Scores by School Urbanicity",
+    x = "School Urbanicity",
+    y = "3rd Grade Reading Score"
+  ) +
+  theme_minimal()
+```
+
+**Special Education Status**
+
+The average reading score of the third grade students who were not in special education was 624.5 points, slightly higher than the special education students' 617.6 points. We should be cautious making inferences from this as the sample size of special ed students is low.
+
+```{r}
+star_complete %>%
+  group_by(gkspeced) %>%
+  summarise(
+    n = n(),
+    mean_g3treadss = mean(g3treadss),
+    sd_g3treadss = sd(g3treadss)
+  )
+ggplot(star_complete, aes(x = gkspeced, y = g3treadss, fill = gkspeced)) +
+  geom_boxplot() +
+  labs(
+    title = "3rd Grade Reading Scores by Special Education Status",
+    x = "Special Education Status",
+    y = "3rd Grade Reading Score"
+  ) +
+  theme_minimal()
+```
+
+**Teacher Experience (Years)**
+
+The average reading performance of third grade students rose slightly with an increase of teachers' teaching experience: the average score of students in classrooms taught by teachers who have taught for 0 – 3 years is 619.5, while the average score of students led by teachers who have taught for 10 years or more is 626.1. This shows that there is a moderate positive correlation between teachers' teaching experience and students' reading performance.
+
+```{r}
+star_complete <- star_complete %>%
+  mutate(
+    gktyears_group = case_when(
+      gktyears <= 3 ~ "0-3 years",
+      gktyears <= 9 ~ "4-9 years",
+      gktyears >= 10 ~ "10+ years",
+      TRUE ~ NA_character_
+    ),
+    gktyears_group = factor(gktyears_group,
+                            levels = c("0-3 years", "4-9 years", "10+ years"))
+  )
+star_complete %>%
+  group_by(gktyears_group) %>%
+  summarise(
+    n = n(),
+    mean_g3treadss = mean(g3treadss),
+    sd_g3treadss = sd(g3treadss)
+  )
+ggplot(star_complete, aes(x = gktyears_group, y = g3treadss, fill = gktyears_group)) +
+  geom_boxplot() +
+  labs(
+    title = "3rd Grade Reading Scores by Teacher Experience Group",
+    x = "Teacher Experience Group",
+    y = "3rd Grade Reading Score"
+  ) +
+  theme_minimal()
+```
+
+**Birth Year**
+
+The fitting curve is almost horizontal, indicating that there is no obvious correlation between the year of birth and reading achievement in the sample of this study.
+
+```{r}
+star_complete %>%
+  summarise(
+    n = n(),
+    mean_birthyear = mean(birthyear),
+    sd_birthyear = sd(birthyear),
+    min_birthyear = min(birthyear),
+    max_birthyear = max(birthyear)
+  )
+ggplot(star_complete, aes(x = birthyear, y = g3treadss)) +
+  geom_jitter(width = 0.2, alpha = 0.3) +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(
+    title = "3rd Grade Reading Scores by Birth Year",
+    x = "Birth Year",
+    y = "3rd Grade Reading Score"
+  ) +
+  theme_minimal()
+```
+
+**Race**
+
+In this sample, the average reading performance of white students in third grade is higher than that of black students. The average score of the group of "other races" is the highest, but the size of this group is very small, both in absolute terms and compared to white and black students.
+
+```{r}
+star_complete %>%
+  group_by(race3) %>%
+  summarise(
+    n = n(),
+    mean_g3treadss = mean(g3treadss),
+    sd_g3treadss = sd(g3treadss)
+  )
+ggplot(star_complete, aes(x = race3, y = g3treadss, fill = race3)) +
+  geom_boxplot() +
+  labs(
+    title = "3rd Grade Reading Scores by Race",
+    x = "Race",
+    y = "3rd Grade Reading Score"
+  ) +
+  theme_minimal()
+```
+
+**Gender**
+
+The average reading score of girls in third grade is 627.3, slightly higher than that of boys (621.3). This indicates that there are moderate gender differences in reading performance from our sample.
+
+```{r}
+star_complete %>%
+  group_by(gender) %>%
+  summarise(
+    n = n(),
+    mean_g3treadss = mean(g3treadss),
+    sd_g3treadss = sd(g3treadss)
+  )
+ggplot(star_complete, aes(x = gender, y = g3treadss, fill = gender)) +
+  geom_boxplot() +
+  labs(
+    title = "3rd Grade Reading Scores by Gender",
+    x = "Gender",
+    y = "3rd Grade Reading Score"
+  ) +
+  theme_minimal()
+```
+
+# Model Selection
+## Multiple Linear Regression
+
+Results and Empirical Findings: 
+Baseline Analysis: Multiple Linear Regression. In order to understand our intention-to-treat effect of kindergarten class size on third grade reading performance, we fitted a standard multiple linear regression model. This model is not our preferred model, but will form a baseline to compare with our hierarchical model used later in our analysis. Controlling for race, gender, urbanicity, school lunch status, birth year, special education status, and teacher experience, this regression will give us a basic understanding of the relationship between our independent and dependent variables. Running the MLR, we find smaller class sizes have a significant effect on third grade reading scores. Students assigned to smaller classes for this study in kindergarten scored approximately 7.38 points higher on the third grade reading SAT than those assigned to regular classes ($p < 0.001$). In contrast, we did not find a statistically significant difference between students in regular classes with full time teaching assistants and those without. 
+```{r}
+star_analysis <- STAR %>%
+  select(
+    stdntid,
+    gkschid,        
+    g3treadss,      # 3rd grade reading score 
+    gkclasstype,    # kindergarten class type (ITT)
+    g3classtype,    
+    gkfreelunch,    
+    gender,
+    race,
+    birthyear,
+    gksurban,       
+    gktyears,       
+    gkspeced        
+  ) %>%
+
+  mutate(
+    g3treadss = as.numeric(g3treadss),
+    birthyear = as.numeric(birthyear),
+    gktyears = as.numeric(gktyears),
+
+    gkclasstype = factor(
+      gkclasstype,
+      levels = c(1, 2, 3),
+      labels = c("Small class", "Regular class", "Regular + aide")
+    ),
+
+    # Grade 3 actual class type (descriptive only)
+    g3classtype = factor(
+      g3classtype,
+      levels = c(1, 2, 3),
+      labels = c("Small class", "Regular class", "Regular + aide")
+    ),
+
+    # Free lunch
+    gkfreelunch = factor(
+      gkfreelunch,
+      levels = c(1, 2),
+      labels = c("Free lunch", "No free lunch")
+    ),
+
+    # Gender
+    gender = factor(
+      gender,
+      levels = c(1, 2),
+      labels = c("Male", "Female")
+    ),
+
+    # Race (recoding into 3 categories)
+    race3 = case_when(
+      race == 1 ~ "White",
+      race == 2 ~ "Black",
+      race %in% c(3, 4, 5, 6) ~ "Other",
+      TRUE ~ NA_character_
+    ),
+    race3 = factor(race3, levels = c("White", "Black", "Other")),
+    
+    # Urbanicity of school
+    gksurban = factor(
+      gksurban,
+      levels = c(1, 2, 3, 4),
+      labels = c("Inner city", "Suburban", "Rural", "Urban")
+    ),
+
+    # Special education status
+    gkspeced = factor(
+      gkspeced,
+      levels = c(1, 2),
+      labels = c("Special education", "Not special education")
+    )
+  ) %>%
+  select(-race) 
+
+analysis_vars <- c(
+  "g3treadss",
+  "gkclasstype",
+  "gkfreelunch",
+  "gender",
+  "race3",
+  "birthyear",
+  "gksurban",
+  "gktyears",
+  "gkspeced"
+)
+
+star_complete <- star_analysis %>%
+    filter(if_all(all_of(analysis_vars), ~ !is.na(.)))
+```
+
+
+```{r}
+star_complete$gkclasstype <- relevel(star_complete$gkclasstype, ref = "Regular class")
+
+model_base <- lm(g3treadss ~ gkclasstype, data = star_complete)
+
+model_full <- lm(
+  g3treadss ~ gkclasstype + gkfreelunch + gender + race3 + birthyear + gksurban + gktyears + gkspeced, 
+  data = star_complete
+)
+```
+
+```{r}
+star_complete$gkclasstype <- relevel(factor(star_complete$gkclasstype), ref = "Regular class")
+
+model_full <- lm(
+  g3treadss ~ gkclasstype + gkfreelunch + gender + race3 + 
+              birthyear + gksurban + gktyears + gkspeced, 
+  data = star_complete
+)
+
+all_coefs <- summary(model_full)$coefficients
+
+focus_coefs <- all_coefs[grep("gkclasstype", rownames(all_coefs)), ]
+
+print("--- Core Causality Indicator (ITT) ---")
+print(focus_coefs)
+```
+
+
+## Hierarchical Linear Model
+
+While our multiple linear regression model provides strong initial evidence, it makes the assumption student observations are independent. Given students are grouped together in schools, there are likely unobserved environmental factors in individual schools which could violate this assumption. To account for this effect, we utilized a hierarchical linear model, which adds a school level random intercept. The result of this regression confirmed small class sizes had an impact on student performance, but the results were slightly more conservative than those found in our initial multiple linear regression. In this model, small class sizes were associated with an estimated score improvement of 6.52 points compared to those in regular classrooms without teaching assistants ($p < 0.001$). Similar to our initial linear regression, the HLM analysis found no significant difference between regular classrooms with and without teaching aids. 
+
+
+```{r}
+library(lme4)
+library(lmerTest)
+
+star_complete$gkclasstype <- relevel(factor(star_complete$gkclasstype), ref = "Regular class")
+
+hlm_model <- lmer(
+  g3treadss ~ gkclasstype + gkfreelunch + gender + race3 + 
+              birthyear + gksurban + gktyears + gkspeced + 
+              (1 | gkschid), 
+  data = star_complete
+)
+```
+
+```{r}
+library(sjPlot)
+
+tab_model(
+  hlm_model, 
+  show.se = TRUE,         
+  show.p = TRUE,          
+  show.ci = FALSE,        
+  collapse.se = TRUE,     
+  title = "Table 1: Effect of Kindergarten Class Size on 3rd Grade Reading Scores (HLM)",
+
+  pred.labels = c(
+    "(Intercept)" = "(Intercept)",
+    "gkclasstypeSmall class" = "Class Type: Small Class (vs. Regular)",
+    "gkclasstypeRegular + aide" = "Class Type: Regular + Aide (vs. Regular)",
+    "gkfreelunchNo free lunch" = "SES: No Free Lunch (Higher Income)",
+    "genderFemale" = "Gender: Female (vs. Male)",
+    "race3Black" = "Race: Black (vs. White)",
+    "race3Other" = "Race: Other",
+    "birthyear" = "Birth Year",
+    "gksurbanSuburban" = "School Location: Suburban",
+    "gksurbanRural" = "School Location: Rural",
+    "gksurbanUrban" = "School Location: Urban",
+    "gktyears" = "Teacher Experience (Years)",
+    "gkspecedNot special education" = "Not Special Education"
+  ),
+
+  string.pred = "Predictors",
+  string.est = "Estimate",
+  string.p = "p-value"
+)
+```
+
+```{r}
+library(sjPlot)
+library(ggplot2)
+
+# (Random Intercepts)
+# type = "re" represents Random Effects
+plot_model(hlm_model, 
+           type = "re", 
+           sort.est = "sort.all", 
+           grid = FALSE, 
+           title = "School-Level Random Effects (Caterpillar Plot)") +
+  theme_minimal() +
+  labs(x = "Kindergarten School ID", y = "Estimated Random Intercept")
+```
+
+## Visualizing School-Level Heterogeneity
+
+To visualize the hierarchical linear model, we plotted the random intercepts for all 77 elementary schools using a Caterpillar Plot. Each point represents a school’s deviation from the average reading score, with error bars representing 95% confidence intervals.
+
+This graph show significant school level variation, with many confidence intervals not overlapping with the average. This shows the necessity of employing a hierarchical linear model over a standard multiple linear regression, as it accounts for unobserved differences in school environment that impact student achievement.
+
+
+## Summary 
+
+Several precision variables had a large impact on student performance. The largest of these was free lunch status, where those who did not qualify scored significantly higher than those who did. This makes sense when you consider this variable is used as a proxy for the economic status of the student’s family. Additionally, female students tended to outperform their male counterparts. Controlling these variables in addition to the initial experiment design allows us to make strong causal claims about class size on student achievement.
+
+```{r}
+
+library(jtools)
+
+# 2. Create the comparison plot
+# This will show both models side-by-side perfectly
+plot_coefs(
+  model_full, hlm_model, 
+  model.names = c("MLR Model", "HLM Model"),
+  coefs = c(
+    "Small Class" = "gkclasstypeSmall class",
+    "Regular + Aide" = "gkclasstypeRegular + aide"
+  ),
+  colors = c("#2E86C1", "#E67E22") # Professional Blue and Orange
+) + 
+  labs(
+    title = "Comparison of Treatment Effects: MLR vs. HLM",
+    x = "Estimate (Score Increase)",
+    y = "Class Type"
+  ) +
+  theme_nice()
+```
+
+Explanation:
+
+This first plot provides a side-by-side comparison of our two main models: the standard MLR in blue and the advanced HLM in orange.
+
+For the Small Class treatment, both models yield estimates that are far to the right of the zero line. This tells us two things: first, the positive impact of small classes is highly significant. Second, this effect remains robust even after we account for school-level differences in the hierarchical linear model.
+
+While the hierarchical linear model estimate is slightly more conservative, it shows the benefits of small class size revealed by this study were not a result of school specific factors. Meanwhile, the 'Regular + Aide' group remains statistically insignificant in both models, as the confidence intervals cross the zero line.
+
+```{r}
+plot_model(
+  hlm_model, 
+  type = "pred", 
+  terms = "gkclasstype",
+  title = "Predicted 3rd Grade Reading Scores by Class Type"
+) + 
+  ylab("Predicted Reading Score") + 
+  xlab("Kindergarten Class Assignment") +
+  theme_bw()
+```
+
+To further illustrate our findings, this plot visualizes predicted reading scores for a typical student in each class type. We can see a clear difference in performance between students in small classes and those in regular classes.
+
+
+# Sensitivity Analysis
+
+## Alternative Model Sensitivity: Analyzing estimator robustness to alternative models. 
+
+To test this, we compare our final model to the following models:
+
+a) a baseline HLM model containing only the class type factor and the random school effect
+b) a baseline LM model containing only the class type factor with no random school effect.
+
+Ideally, the regression coefficient associated with small class size should be very similar in direction and magnitude across specifications. Looking at these models, we can see that the baseline hierarchical model has an ITT effect estimate of 5.998 (p-value: 0.000183), the baseline linear model has an estimate of 6.433 (p-value: 0.000124), and the full model has an ITT effect of 6.515 (p-value: 3.34e-05).
+
+Overall, the sign and magnitude of the effect remain similar across all alternative models. Furthermore, the p-values are also very low for all three models, suggesting high statistical significance of the small class size effect. This suggests that our ITT effect estimate is robust to alternative model specifications and is not driven by school-level variance or the inclusion of precision variables.
+
+```{r}
+hlm_base_model <- lmer(
+  g3treadss ~ gkclasstype + 
+              (1 | gkschid), 
+  data = star_complete
+)
+
+summary(hlm_model)
+summary(hlm_base_model)
+
+```
+
+## Attrition Sensitivity Effects of Missing Data with Lee Bounds Method
+
+Earlier, we assumed the data to be missing at random. However, upon conducting our EDA we realized this may no longer be the case. The original dataset contained 11,601 observations. However, when restricting the data to complete cases only, the dataset was reduced to 2,991 observations.
+
+Furthermore, we conducted a Pearson’s chi-squared test which showed a statistically significant association between complete-case status and our treatment variable (i.e., kindergarten class type). The test yielded a p-value of 0.032. These findings raise concerns about potential attrition bias.
+
+To determine the potential effect of this attrition bias on our class size effect estimate, we turn to the Lee bounds method, which constructs a lower and upper bound on the ITT effect. The Lee bounds method works by trimming observations from the treatment group(small class size group) with lower attrition so that the effective number of reading scores is the same as the group with higher attrition(i.e regular class size group). The remaining observations are then used to estimate the bounds of the treatment effect.
+
+The lower bound represents the approximate ITT effect in the worst-case scenario where the students trimmed from the small class size group were high-achieving students with the highest reading scores. The upper bound represents the approximation where those trimmed students were those with the lowest reading scores.
+
+Assumption: This method relies on the assumption of monoticity where treatment either encourages observation or discourages it, but does not do both simultaneously.
+
+We find evidence consistent with this assumption in the data. The attrition rate is:
+
+0.505 = 960 / (960 + 940) for the treatment group (small class),
+
+0.521 = 1142 / (1142 + 1052) for the control group (regular class), and
+
+0.54 for the regular class with aide.
+
+These values suggest that there is a higher probability of the data being missing for the regular class size group compared to the small class size group. This pattern suggests that the monotonicity assumption for the likeliness plausible.
+
+```{r}
+
+analysis_vars <- c(
+  "g3treadss",
+  "gkclasstype",
+  "gkfreelunch",
+  "gender",
+  "race",
+  "birthyear",
+  "gksurban",
+  "gktyears",
+  "gkspeced"
+)
+
+
+print("Attrition Table By Class Type:")
+attritiontble = table(STAR$gkclasstype, is.na(STAR$g3treadss))
+attritiontble
+
+rownames(attritiontble) <- c("Small", "Regular", "Regular with aide")
+
+for(i in 1:nrow(attritiontble)){
+
+  pie_data <- c(
+    Observed = attritiontble[i, "FALSE"],
+    Missing  = attritiontble[i, "TRUE"]
+  )
+
+  pie(pie_data, main = paste("Class Size Type: ", rownames(attritiontble)[i]), labels = paste(names(pie_data), round(pie_data/sum(pie_data)*100,1), "%"))
+}
+
+
+
+mn_complete <- STAR[complete.cases(STAR[, analysis_vars]), ]
+
+
+getLB = function(data, treat_group, base_group) {
+  sub = data[data$gkclasstype %in% c(treat_group, base_group), ]
+  
+  orig_counts = table(STAR$gkclasstype[STAR$gkclasstype %in% c(treat_group, base_group)])
+  comp_counts = table(sub$gkclasstype)
+  retention = comp_counts / orig_counts
+  
+  higher = if(retention[as.character(treat_group)] >= retention[as.character(base_group)]) treat_group else base_group
+  lower  = if(higher == treat_group) base_group else treat_group
+  
+  q = (retention[as.character(higher)] - retention[as.character(lower)]) / retention[as.character(higher)]
+  
+  y_higher = sort(sub$g3treadss[sub$gkclasstype == higher])
+  n_trim   = round(length(y_higher) * q)
+  
+  mean_lower = mean(sub$g3treadss[sub$gkclasstype == lower])
+  
+  lower_bound = mean(y_higher[1:(length(y_higher) - n_trim)]) - mean_lower
+  upper_bound = mean(y_higher[(n_trim + 1):length(y_higher)]) - mean_lower
+  
+  bnds = c(lower = lower_bound, upper = upper_bound)
+  
+  return(bnds)
+}
+
+
+lb_small_reg = getLB(mn_complete, 1, 2)
+lb_aid_reg = getLB(mn_complete, 3, 2)
+
+cat("Small vs Regular Bounds:", lb_small_reg, "\n")
+cat("Aide vs Regular Bounds:", lb_aid_reg, "\n")
+
+```
+
+
+
+For the ITT effect bounds comparing small versus regular class sizes, both bound values are positive [3.865989, 8.830747]. This suggests that even in the worst-case scenario of high attrition bias, there is still a considerable mean test score increase for those in small classes, with a lower bound estimate of approximately 3.86 points. This means that while attrition may have some impact on the magnitiude of the small class size ITT effect, the qualitative conclusion of small classes having a positive effect on reading test scores still holds.
+
+However, when comparing regular classes versus regular classes with an aide, we observe that the ITT effect is sensitive to attrition bias, as the lower and upper bounds have different signs [-4.993818, 3.626767], suggesting potentially contrasting effects due to sensitivity to attrition.
+
+Since we are primarily concerned with the effect of small class size compared to regular class size, we can still support the robustness of our ITT effect when focusing on the small versus regular class comparison. 
+
+Limitation: At the same time, we acknowledge a limitation in interpreting the precise magnitude of the effect and in drawing conclusions when comparing regular classes to those with an aide.
+
+
+
+## ITT sensitivity to noncompliance
+
+We want to check what proportion of students switched from their assigned class type between kindergarten and third grade. To do we create a table looking at noncompliance rates between different groups. 
+```{r}
+prop.table(table(star_complete$gkclasstype, star_complete$g3classtype), 1)
+
+star_complete$compliance <- star_complete$gkclasstype == star_complete$g3classtype
+
+ggplot(star_complete, aes(x = gkclasstype, fill = compliance)) +geom_bar(position = "fill") +
+labs(title = "Compliance at 3rd Grade by Kindergarten Assignment",x = "Kindergarten Class Size Type",y = "Proportion",fill ="Complied?") 
+```
+
+From this we can see that about 89% of students remained in the small class size between kindergarten and grade 3 but there was substantial switching between regular and regular with aide groups. As we're primarily concerned with the ITT effect of small vs regular size classes, our estimate remains unbiased to this factor. 
+
+Limitation: However, the 11% of non-compliers may slightly attenuate the precise ITT effect and cause a small loss in power.
+
+
+# Conclusion
+
+## Recommendations
+
+The results of this study show a significant effect of small class sizes on student reading performance, while we found no significant difference on the impact of teaching aides in classrooms. School officials should therefore prioritize smaller class size over hiring teaching aides to improve the student to teacher ratio. In a study from 2000, it was found reducing class size from 24 students to 17 cost schools 870 dollars per student, or nearly 1700 dollars in 2026 (Reichardt, 2000). Our results do show a strong improvement in test results, so we recommend reducing class size to this level, especially as a way to offset inequalities in socioeconomically disadvantaged communities.
+
+## Summary
+
+This study analyzed the causal effect of smaller class sizes in early elementary school on third grade reading performance using data from the Tennessee STAR experiment. By using the class size assigned to the student in kindergarten as an intent to treat for small class size, we compared the performance of students assigned small classes with those assigned to regular classes both with and without a teaching aide. 
+
+To test this, we ran two regressions, one a standard multiple linear regression model and one a hierarchical linear model, with third grade performance on the reading section of the SAT as the dependent variable and class size as the dependent variable of interest. Precision variables, such as gender, race, free lunch status, teacher experience, student year of birth, and school urbanicity were included as well. Consistent across both models was the result that smaller class sizes were associated with improved scores. The HLM estimate, which accounts for school level variation, found an increase in approximately 6.5 points relative to regular sized classrooms. The presence of a teaching aide in classrooms did not have a statistically significant effect relative to regular sized classrooms without them. Variables such as gender, teacher experience, and especially free lunch status had significant impacts on performance as well.
+
+Our sensitivity analyses further reinforced our findings. The small class size estimate was stable in sign and magnitude in both our fully developed models and their baseline without precision variables. The Lee bounds analysis also showed the potential bias from regular class sizes having proportionally more missing values compared to small class sizes would not effect the significance of this finding, only dropping the relative difference in test scores between small and large classes to 3.9 points in an absolute worst case scenario for attrition bias. Furthermore, 89% of students assigned to small class sizes in kindergarten remained there until the third grade, meaning noncompliance is unlikely to attenuate our ITT estimate.
+
+The evidence from this analysis supports the conclusion reducing class sizes has a significant causal effect on reading scores. For education officials weighing the cost of class size reduction against its benefits, we recommend an early investment into smaller class size that will yield both short term payoff on standardized test scores, and likely long term payoff in the student's future.
+
+
+# Citations
+
+Reichardt, Robert, The Cost of Class Size Reduction: Advice for Policy Makers. Santa Monica, CA: RAND Corporation, 2000. https://www.rand.org/pubs/rgs_dissertations/RGSD156.html.
+
+Givord, P. (2020), “How a student’s month of birth is linked to performance at school: New evidence from PISA”, OECD Education Working Papers, No. 221, OECD Publishing, Paris, https://doi.org/10.1787/822ea6ce-en.
+
+Hernandez, D. (2011). Double Jeopardy: How Third-Grade Reading Skills and Poverty Influence High School Graduation. The Annie E. Casey Foundation and the Center for Demographic Analysis, University of Albany, State University of New York.
+http://www.aecf.org
+
