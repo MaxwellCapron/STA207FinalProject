@@ -809,7 +809,7 @@ Earlier, we assumed the data to be missing at random. However, upon conducting o
 
 Furthermore, we conducted a Pearson’s chi-squared test which showed a statistically significant association between complete-case status and our treatment variable (i.e., kindergarten class type). The test yielded a p-value of 0.032. These findings raise concerns about potential attrition bias.
 
-To determine the potential effect of this attrition bias on our class size effect estimate, we turn to the Lee bounds method, which constructs a lower and upper bound on the ITT effect. The Lee bounds method works by trimming observations from the treatment group(small class size group) with lower attrition so that the effective number of reading scores is the same as the group with higher attrition(i.e regular class size group). The remaining observations are then used to estimate the bounds of the treatment effect.
+To determine the potential effect of this attrition bias on our class size effect estimate, we turn to the Lee bounds method, which constructs a lower and upper bound on the ITT effect (Lee, 2009). The Lee bounds method works by trimming observations from the treatment group(small class size group) with lower attrition so that the effective number of reading scores is the same as the group with higher attrition(i.e regular class size group). The remaining observations are then used to estimate the bounds of the treatment effect.
 
 The lower bound represents the approximate ITT effect in the worst-case scenario where the students trimmed from the small class size group were high-achieving students with the highest reading scores. The upper bound represents the approximation where those trimmed students were those with the lowest reading scores.
 
@@ -950,3 +950,8 @@ Givord, P. (2020), “How a student’s month of birth is linked to performance 
 Hernandez, D. (2011). Double Jeopardy: How Third-Grade Reading Skills and Poverty Influence High School Graduation. The Annie E. Casey Foundation and the Center for Demographic Analysis, University of Albany, State University of New York.
 http://www.aecf.org
 
+Lee, D. S. (2009). Training, wages, and sample selection: Estimating sharp bounds on treatment effects. Review of Economic Studies, 76(3), 1071–1102.
+
+Allensworth, E., et al. (2010).
+Reading on Grade Level in Third Grade: How Is It Related to High School Performance and College Enrollment?
+Chicago: University of Chicago Consortium on School Research.
